@@ -91,7 +91,10 @@ module Mapricot
 
     def error_from(response)
       request_id = response["X-Request-Id"]
-      error = JSON.parse(response.body).fetch("error")
+      payload = JSON.parse(response.body.to_s)
+      error = payload["error"] if payload.is_a?(Hash)
+      raise TypeError unless error.is_a?(Hash)
+
       Error.new(response.code.to_i, error.fetch("code"), error.fetch("message"), request_id)
     rescue JSON::ParserError, KeyError, TypeError
       Error.new(response.code.to_i, "unknown", "HTTP #{response.code}", request_id)
