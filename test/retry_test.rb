@@ -19,8 +19,8 @@ class RetryTest < Minitest::Test
           length = line.split(":")[1].to_i if line.downcase.start_with?("content-length:")
         end
         seen << JSON.parse(socket.read(length)) if length.positive?
-        status, code = failures.shift || [200, nil]
-        body = status == 200 ? '{"ok":true}' : JSON.generate(error: { code: code, message: code }, requestId: "r1")
+        status, code, body = failures.shift || [200, nil]
+        body ||= status == 200 ? '{"ok":true}' : JSON.generate(error: { code: code, message: code }, requestId: "r1")
         socket.write("HTTP/1.1 #{status} X\r\nContent-Type: application/json\r\nX-Request-Id: r1\r\n" \
                      "Content-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
         socket.close
@@ -34,6 +34,23 @@ class RetryTest < Minitest::Test
     assert_equal({ "ok" => true }, client.geocoding.search("x", focus: { lat: 1, lon: 2 }, country: %w[US CA]))
     assert_equal 3, seen.length
     assert_equal "/geocoding/v1/search?q=x&focus=1%2C2&country=US%2CCA", seen[0]
+  ensure
+    stop&.call
+  end
+
+  def test_retries_503_with_string_error
+    client, seen, stop = serve([[503, nil, '{"error":"temporarily unavailable"}']])
+    assert_equal({ "ok" => true }, client.account)
+    assert_equal ["/account", "/account"], seen
+  ensure
+    stop&.call
+  end
+
+  def test_preserves_status_and_request_id_for_non_object_json
+    client, seen, stop = serve([[502, nil, "null"]])
+    error = assert_raises(Mapricot::Error) { client.account }
+    assert_equal [502, "unknown", "HTTP 502", "r1"], [error.status, error.code, error.message, error.request_id]
+    assert_equal ["/account"], seen
   ensure
     stop&.call
   end
